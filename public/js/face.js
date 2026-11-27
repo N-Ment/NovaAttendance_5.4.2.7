@@ -1,7 +1,7 @@
 /** Face recognition descriptor is held in memory only until the API request. */
 const NovaFace=(()=>{
   const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights';
-  let stream=null,active=false,modelsReady=false,modelPromise=null;
+  let stream=null,active=false,modelsReady=false,modelPromise=null,generation=0;
   const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   async function loadModels(){
     if(!window.faceapi)throw new Error('โหลด face-api.js ไม่ได้ กรุณาตรวจอินเทอร์เน็ตแล้วลองใหม่');
@@ -18,25 +18,35 @@ const NovaFace=(()=>{
     if(active)throw new Error('กล้องกำลังทำงาน');
     if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw new Error('ต้องเปิดเว็บผ่าน HTTPS และอนุญาตกล้อง');
     active=true;
+    const current=++generation, running=()=>active&&generation===current;
     try{
       const ready=loadModels().then(()=>null,error=>error);
       onStatus('กำลังเปิดกล้อง…');
-      stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:640},height:{ideal:480}}});
-      if(!active){stream.getTracks().forEach(track=>track.stop());stream=null;throw new Error('ยกเลิกการสแกน');}
+      const opened=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:640},height:{ideal:480}}});
+      if(!running()){opened.getTracks().forEach(track=>track.stop());throw new Error('ยกเลิกการสแกน');}
+      stream=opened;
       video.srcObject=stream;await video.play();
       onStatus('กำลังโหลดโมเดลใบหน้า…');
-      const modelError=await ready;if(modelError)throw modelError;if(!active)throw new Error('ยกเลิกการสแกน');
+      const modelError=await ready;if(modelError)throw modelError;if(!running())throw new Error('ยกเลิกการสแกน');
       const delay=Math.max(0,Math.min(15,Number(options.delaySeconds??5)||0));
       for(let remaining=delay;remaining>0;remaining--){
         onStatus(`กล้องพร้อม เริ่มสแกนใน ${remaining} วินาที`);
-        await pause(1000);if(!active)throw new Error('ยกเลิกการสแกน');
+        await pause(1000);if(!running())throw new Error('ยกเลิกการสแกน');
       }
       const requiredSamples=options.samples===2?2:1;
       const samples=[],deadline=Date.now()+60000;
-      while(active&&Date.now()<deadline){
+      while(running()&&Date.now()<deadline){
         if(video.readyState>=2){
           const faces=await window.faceapi.detectAllFaces(video,new window.faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.5})).withFaceLandmarks().withFaceDescriptors();
-          if(!active)break;
+          if(!running())break;
+          options.onFaces?.(faces);
+          if(options.track){
+            const result=await options.track(faces,running);
+            if(!running())break;
+            if(result)return result;
+            await pause(170);
+            continue;
+          }
           if(faces.length===1&&faces[0].descriptor?.length===128){
             samples.push(Array.from(faces[0].descriptor));
             onStatus(`พบใบหน้า 1 คน (${samples.length}/${requiredSamples})`);
@@ -45,10 +55,10 @@ const NovaFace=(()=>{
         }
         await pause(200);
       }
-      if(!active)throw new Error('ยกเลิกการสแกน');
+      if(!running())throw new Error('ยกเลิกการสแกน');
       throw new Error('ครบเวลาสแกน 1 นาที กรุณาลองใหม่');
-    }finally{stop();}
+    }finally{if(generation===current)stop();}
   }
-  function stop(){active=false;if(stream){stream.getTracks().forEach(track=>track.stop());stream=null;}}
+  function stop(){generation++;active=false;if(stream){stream.getTracks().forEach(track=>track.stop());stream=null;}}
   return {start,stop,preload:loadModels};
 })();
