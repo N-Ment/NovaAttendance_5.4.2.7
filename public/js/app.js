@@ -1,6 +1,6 @@
 /** Smart Accounting 101 */
 const NovaApp=(()=>{
-  const NOVA_PACKAGE_VERSION='5.4.2.9';
+  const NOVA_PACKAGE_VERSION='5.4.2.10';
   const root=document.getElementById('app');
   const state={pageRequest:0,user:null,data:null,periodSummary:null,visibilityMode:'self',reportStart:'',reportEnd:'',reportEmployee:'',developerMode:false,developerToken:'',developerMustChange:false,developerState:null,branding:{name:'finance.smartacc101@gmail.com',logo:''},tab:'home',busy:false,message:'',generated:null,scanning:false,faceStatus:'',scanSequence:0,enrolling:false,enrollStatus:'',enrollTarget:'',enrollSequence:0,loginOpen:false,outboxIntent:null,kioskScanning:false,kioskPhase:'idle',kioskFallbackOpen:false,kioskFallbackDraft:{userId:'',claimedAt:'',reason:''},kioskStatus:'',kioskResult:null,kioskPending:null,scanPending:null,scanPhase:'idle',scanFallbackOpen:false,scanFallbackDraft:{userId:'',claimedAt:'',reason:''},kioskSleeping:false,kioskSequence:0,lastActivity:Date.now(),calendarMonth:'',editingId:'',editingLeaveId:'',editingDayOff:'',editingLeaveType:'',editingEmployee:'',kioskFrame:'',enrollFrame:'',scanFrame:'',soundReady:false,scanConfig:{requireLocation:true,delaySeconds:5},scanConfigAt:0,verifiedLocation:null,verifiedLocationAt:0};
   let continuousRoster=null, cameraTracker=null;
@@ -9,13 +9,13 @@ const NovaApp=(()=>{
   const tr=text=>lang?.t(text)||text;
   const rangeField=(...args)=>typeof NovaRelease==='undefined'?'':NovaRelease.range(...args);
   function stopTracker(){cameraTracker?.dispose();cameraTracker=null;}
-  let trackEnabled=localStorage.getItem('nova_face_tracking')!=='off';
+  let trackEnabled=localStorage.getItem('nova_face_tracking')==='on';
   function trackingLocked(){
     return state.busy||state.kioskPending||state.scanPending||state.outboxIntent||
       state.kioskPhase==='identifying'||state.scanPhase==='identifying';
   }
   function trackingButton(){
-    return `<button type="button" class="outline" data-action="toggle-tracking" aria-pressed="${trackEnabled}" ${trackingLocked()?'disabled':''}>Track ใบหน้า · ${trackEnabled?'เปิด':'ปิด (กดยืนยันชื่อเอง)'}</button>`;
+    return `<button type="button" class="outline" data-action="toggle-tracking" aria-pressed="${trackEnabled}" ${trackingLocked()?'disabled':''}>แท็กใบหน้าบนเครื่องนี้ · ${trackEnabled?'เปิด':'ปิด'}</button>`;
   }
   function tracking(video,location,status,kiosk){
     if(!trackEnabled||typeof NovaRelease==='undefined'||!video?.parentElement)return null;
@@ -173,8 +173,8 @@ const NovaApp=(()=>{
       finally{if(cameraTracker===tracker)stopTracker();}
       if(tracker&&sequence===state.kioskSequence){
         state.kioskScanning=false;state.kioskPending=descriptor;state.kioskPhase='confirm';
-        if(descriptor.local)await confirmContinuous(descriptor);
-        else{render();root.querySelector('[data-action=kiosk-confirm]')?.click();}
+        if(descriptor.local)descriptor.recognizedAt=Date.now();
+        state.kioskStatus='ตรวจชื่อแล้วกดยืนยันเพื่อลงเวลา';render();
         return;
       }
       if(sequence!==state.kioskSequence)return;
@@ -433,7 +433,7 @@ const NovaApp=(()=>{
     if(!admin())return accountSettings();
     const sections=[['employees','พนักงาน'],['faces','ใบหน้า'],['organization','แผนก / กะ / OT / วันลา'],['device','เครื่องสแกน / พื้นที่'],['account','บัญชี / บริษัท']];
     if(state.user?.role==='owner')sections.push(['backup','สำรองข้อมูล']);
-    return `<nav class="section-tabs" aria-label="หมวดตั้งค่า">${sections.map(([id,label])=>`<button class="outline ${state.settingsSection===id?'active':''}" data-action="settings-section" data-section="${id}" aria-pressed="${state.settingsSection===id}">${label}</button>`).join('')}</nav>${state.settingsSection==='backup'&&state.user.role==='owner'?backupView():state.settingsSection==='employees'?adminSettings()+employeeDetailView():state.settingsSection==='faces'?faceEnrollmentView():state.settingsSection==='organization'?departmentsSettingsView()+shiftSettingsView()+policySettings()+leaveTypesView()+companyHolidayView():state.settingsSection==='device'?continuousPanel()+`<section class="card"><h3>เครื่องสแกนส่วนกลาง</h3><p>เปิดสแกนต่อเนื่อง 6 ชั่วโมงบนเครื่องที่บริษัทดูแล</p><button class="primary" data-action="continuous-enable">เปิดโหมดสแกนต่อเนื่องบนเครื่องนี้</button></section>`+locationSettingsView():accountSettings()+(state.user.role==='owner'?brandingSettingsView():'')}`;
+    return `<nav class="section-tabs" aria-label="หมวดตั้งค่า">${sections.map(([id,label])=>`<button class="outline ${state.settingsSection===id?'active':''}" data-action="settings-section" data-section="${id}" aria-pressed="${state.settingsSection===id}">${label}</button>`).join('')}</nav>${state.settingsSection==='backup'&&state.user.role==='owner'?backupView():state.settingsSection==='employees'?adminSettings()+employeeDetailView():state.settingsSection==='faces'?faceEnrollmentView():state.settingsSection==='organization'?departmentsSettingsView()+shiftSettingsView()+policySettings()+leaveTypesView()+companyHolidayView():state.settingsSection==='device'?continuousPanel()+`<section class="card"><h3>เครื่องสแกนส่วนกลาง</h3>${state.user.role==='owner'?trackingButton():''}<p>เปิดสแกนต่อเนื่อง 6 ชั่วโมงบนเครื่องที่บริษัทดูแล</p><button class="primary" data-action="continuous-enable">เปิดโหมดสแกนต่อเนื่องบนเครื่องนี้</button></section>`+locationSettingsView():accountSettings()+(state.user.role==='owner'?brandingSettingsView():'')}`;
   }
   function shiftSettingsView(){
     const shifts=state.data.shifts||[];
@@ -460,7 +460,7 @@ const NovaApp=(()=>{
       for(const quality of [0.85,0.7,0.55]){const data=canvas.toDataURL('image/jpeg',quality);if(data.length<=44000)return data;}throw new Error('โลโก้ใหญ่เกินไป กรุณาใช้ภาพขนาดเล็ก');
     }finally{URL.revokeObjectURL(url);}
   }
-  function locationSettingsView(){const settings=state.data.settings||{};return `<section class="card"><div class="card-head"><div><small>LOCATION</small><h3>ตั้งค่าโลเคชัน</h3></div></div><form class="form" data-form="location"><div class="two"><label>ละติจูด<input name="Target Latitude" type="number" min="-90" max="90" step="any" value="${esc(settings['Target Latitude']??'')}" required></label><label>ลองจิจูด<input name="Target Longitude" type="number" min="-180" max="180" step="any" value="${esc(settings['Target Longitude']??'')}" required></label></div><label>รัศมีที่อนุญาต (กม.)<input name="Allowed Radius (KM)" type="number" min="0.01" max="100" step="0.01" value="${esc(settings['Allowed Radius (KM)']??0.5)}" required></label><div class="actions"><button class="outline" type="button" data-action="current-location">ใช้ตำแหน่งปัจจุบัน</button><button class="primary" type="submit">บันทึกโลเคชัน</button></div></form><p class="hint">เมื่อเปิดตรวจโลเคชัน ระบบจะปฏิเสธการลงเวลานอกพื้นที่</p>${state.user.role==='owner'?`<form class="form separated" data-form="scan-policy"><label class="inline-check"><input type="checkbox" name="Require Location" ${Number(settings['Require Location']??1)===1?'checked':''}> บังคับสแกนเฉพาะพื้นที่ทำงาน</label><p class="hint">ปิดเพื่อให้พนักงานสแกนจากทุกที่ได้</p><label>เวลารอก่อนเริ่มตรวจใบหน้า (วินาที)<input name="Scan Delay Seconds" type="number" min="0" max="15" step="1" value="${esc(settings['Scan Delay Seconds']??5)}" required></label><label>เวลานับถอยหลังก่อนบันทึก (วินาที)<input type="number" name="Confirm Countdown Seconds" min="1" max="15" step="1" value="${esc(settings['Confirm Countdown Seconds']??3)}" required></label><button class="primary" type="submit">บันทึกการสแกน</button></form>`:''}</section>`;}
+  function locationSettingsView(){const settings=state.data.settings||{};return `<section class="card"><div class="card-head"><div><small>LOCATION</small><h3>ตั้งค่าโลเคชัน</h3></div></div><form class="form" data-form="location"><div class="two"><label>ละติจูด<input name="Target Latitude" type="number" min="-90" max="90" step="any" value="${esc(settings['Target Latitude']??'')}" required></label><label>ลองจิจูด<input name="Target Longitude" type="number" min="-180" max="180" step="any" value="${esc(settings['Target Longitude']??'')}" required></label></div><label>รัศมีที่อนุญาต (กม.)<input name="Allowed Radius (KM)" type="number" min="0.01" max="100" step="0.01" value="${esc(settings['Allowed Radius (KM)']??0.5)}" required></label><div class="actions"><button class="outline" type="button" data-action="current-location">ใช้ตำแหน่งปัจจุบัน</button><button class="primary" type="submit">บันทึกโลเคชัน</button></div></form><p class="hint">เมื่อเปิดตรวจโลเคชัน ระบบจะปฏิเสธการลงเวลานอกพื้นที่</p>${state.user.role==='owner'?`<form class="form separated" data-form="scan-policy"><label class="inline-check"><input type="checkbox" name="Require Location" ${Number(settings['Require Location']??1)===1?'checked':''}> บังคับสแกนเฉพาะพื้นที่ทำงาน</label><p class="hint">ปิดเพื่อให้พนักงานสแกนจากทุกที่ได้</p><label>เวลารอก่อนเริ่มตรวจใบหน้า (วินาที)<input name="Scan Delay Seconds" type="number" min="0" max="15" step="1" value="${esc(settings['Scan Delay Seconds']??5)}" required></label><label>เวลาติดตามใบหน้าก่อนแสดงปุ่มยืนยัน (วินาที)<input type="number" name="Confirm Countdown Seconds" min="1" max="15" step="1" value="${esc(settings['Confirm Countdown Seconds']??3)}" required></label><button class="primary" type="submit">บันทึกการสแกน</button></form>`:''}</section>`;}
   function companyHolidayEditor(row={}){
     return `<form class="form separated" data-form="company-holiday-save">
       <input type="hidden" name="id" value="${esc(row.id||'')}">
@@ -692,7 +692,7 @@ const NovaApp=(()=>{
         finally{if(cameraTracker===tracker)stopTracker();}
         if(tracker&&sequence===state.scanSequence){
           state.scanning=false;state.scanPending=descriptor;state.scanPhase='confirm';
-          render();root.querySelector('[data-action=scan-confirm]')?.click();
+          state.faceStatus='ตรวจชื่อแล้วกดยืนยันเพื่อลงเวลา';render();
           return;
         }
         if(sequence!==state.scanSequence)return;
