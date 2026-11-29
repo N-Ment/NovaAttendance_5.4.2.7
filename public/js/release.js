@@ -89,7 +89,7 @@ const NovaRelease=(()=>{
     cancelButton.type='button';cancelButton.className='outline face-cancel';
     cancelButton.textContent=NovaLang.t('ไม่ใช่ฉัน / สแกนใหม่');
     wrapper.after(cancelButton);cancelButton.hidden=true;
-    let match=null,reference=null,started=0,current=true,lastRejected=0,ambiguous=false,dismissed=null;
+    let match=null,reference=null,started=0,current=true,lastRejected=0,ambiguous=false,dismissed=null,missedAt=null;
     const distance=(a,b)=>Math.sqrt(a.reduce((sum,x,i)=>sum+(x-b[i])**2,0));
     const stopMatch=()=>{
       if(match)cancel(match);
@@ -122,9 +122,21 @@ const NovaRelease=(()=>{
       async track(faces,running){
         if(!current||!running()||document.hidden){stopMatch();return null;}
         if(faces.length!==1||faces[0].descriptor?.length!==128){
+          if(match&&faces.length===0&&missedAt===null){
+            missedAt=performance.now();
+            draw(faces,'neutral');status('จัดใบหน้าให้อยู่กลางกรอบ');
+            return null;
+          }
+          missedAt=null;
           stopMatch();ambiguous=false;lastRejected=0;dismissed=null;draw(faces,'neutral');
           status(faces.length>1?'พบหลายใบหน้า กรุณาสแกนทีละคน':'จัดใบหน้าให้อยู่กลางกรอบ');
           return null;
+        }
+        if(missedAt!==null){
+          const gap=performance.now()-missedAt;
+          missedAt=null;
+          if(gap>1500)stopMatch();
+          else if(started)started+=gap;
         }
         const probe=Array.from(faces[0].descriptor);
         if(dismissed){

@@ -26,19 +26,33 @@ const NovaFace=(()=>{
       if(!running()){opened.getTracks().forEach(track=>track.stop());throw new Error('ยกเลิกการสแกน');}
       stream=opened;
       video.srcObject=stream;await video.play();
+      const delay=Math.max(0,Math.min(15,Number(options.delaySeconds??5)||0));
+      const scanAt=Date.now()+delay*1000;
       onStatus('กำลังโหลดโมเดลใบหน้า…');
       const modelError=await ready;if(modelError)throw modelError;if(!running())throw new Error('ยกเลิกการสแกน');
-      const delay=Math.max(0,Math.min(15,Number(options.delaySeconds??5)||0));
-      for(let remaining=delay;remaining>0;remaining--){
-        onStatus(`กล้องพร้อม เริ่มสแกนใน ${remaining} วินาที`);
-        await pause(1000);if(!running())throw new Error('ยกเลิกการสแกน');
+      for(let ms=Math.min(delay*1000,scanAt-Date.now());ms>0;ms=Math.min(ms-1000,scanAt-Date.now())){
+        onStatus(`กล้องพร้อม เริ่มสแกนใน ${Math.ceil(ms/1000)} วินาที`);
+        await pause(Math.min(1000,ms));if(!running())throw new Error('ยกเลิกการสแกน');
       }
       const requiredSamples=options.samples===2?2:1;
       const samples=[],deadline=Date.now()+60000;
+      const faceapi=window.faceapi;
+      const normal=new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.5});
+      const detailed=new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:0.5});
+      let misses=0,detailFrames=0;
       while(running()&&Date.now()<deadline){
         if(video.readyState>=2){
-          const faces=await window.faceapi.detectAllFaces(video,new window.faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.5})).withFaceLandmarks().withFaceDescriptors();
+          const useDetail=detailFrames>0||misses>=2;
+          const faces=await faceapi.detectAllFaces(video,useDetail?detailed:normal).withFaceLandmarks().withFaceDescriptors();
           if(!running())break;
+          if(detailFrames>0)detailFrames--;
+          if(faces.length){
+            if(useDetail&&misses>=2)detailFrames=3;
+            misses=0;
+          }else{
+            misses=useDetail?0:misses+1;
+            if(useDetail)detailFrames=0;
+          }
           options.onFaces?.(faces);
           if(options.track){
             const result=await options.track(faces,running);

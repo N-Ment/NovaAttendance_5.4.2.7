@@ -1,6 +1,6 @@
 /** Smart Accounting 101 */
 const NovaApp=(()=>{
-  const NOVA_PACKAGE_VERSION='5.4.2.7';
+  const NOVA_PACKAGE_VERSION='5.4.2.8';
   const root=document.getElementById('app');
   const state={pageRequest:0,user:null,data:null,periodSummary:null,visibilityMode:'self',reportStart:'',reportEnd:'',reportEmployee:'',developerMode:false,developerToken:'',developerMustChange:false,developerState:null,branding:{name:'finance.smartacc101@gmail.com',logo:''},tab:'home',busy:false,message:'',generated:null,scanning:false,faceStatus:'',scanSequence:0,enrolling:false,enrollStatus:'',enrollTarget:'',enrollSequence:0,loginOpen:false,outboxIntent:null,kioskScanning:false,kioskPhase:'idle',kioskFallbackOpen:false,kioskFallbackDraft:{userId:'',claimedAt:'',reason:''},kioskStatus:'',kioskResult:null,kioskPending:null,scanPending:null,scanPhase:'idle',scanFallbackOpen:false,scanFallbackDraft:{userId:'',claimedAt:'',reason:''},kioskSleeping:false,kioskSequence:0,lastActivity:Date.now(),calendarMonth:'',editingId:'',editingLeaveId:'',editingDayOff:'',editingLeaveType:'',editingEmployee:'',kioskFrame:'',enrollFrame:'',scanFrame:'',soundReady:false,scanConfig:{requireLocation:true,delaySeconds:5},scanConfigAt:0,verifiedLocation:null,verifiedLocationAt:0};
   let continuousRoster=null, cameraTracker=null;
@@ -126,7 +126,23 @@ const NovaApp=(()=>{
     }).finally(()=>{locationRequest=null;});
     return locationRequest;
   }
-  async function verifiedLocation(reuse=false){if(!state.scanConfigAt||Date.now()-state.scanConfigAt>60000){state.scanConfig=await NovaApi.call('scanConfig');if(lang&&state.scanConfig.release!==NOVA_PACKAGE_VERSION)throw new Error('กรุณาอัปเดต Apps Script เป็นรุ่น 5.4.2.7 ก่อนสแกน');state.scanConfigAt=Date.now();}if(reuse&&Date.now()-state.verifiedLocationAt<LOCATION_CACHE_MS&&(!state.scanConfig.requireLocation||(locationCache&&Date.now()-locationCacheAt<LOCATION_CACHE_MS)))return state.verifiedLocation;if(!state.scanConfig.requireLocation){state.verifiedLocation=null;state.verifiedLocationAt=Date.now();await NovaApi.call('checkLocation',{location:null});return null;}const location=await currentLocation();await NovaApi.call('checkLocation',{location});state.verifiedLocation=location;state.verifiedLocationAt=Date.now();return location;}
+  let scanConfigRequest;
+  async function loadScanConfig(){
+    if(state.scanConfigAt&&Date.now()-state.scanConfigAt<=60000)return state.scanConfig;
+    if(!scanConfigRequest)scanConfigRequest=NovaApi.call('scanConfig').then(config=>{
+      if(lang&&![NOVA_PACKAGE_VERSION,'5.4.2.7'].includes(config.release))throw new Error('กรุณาอัปเดต Apps Script เป็นรุ่น 5.4.2.7 ก่อนสแกน');
+      state.scanConfig=config;state.scanConfigAt=Date.now();return config;
+    }).finally(()=>{scanConfigRequest=null;});
+    return scanConfigRequest;
+  }
+  async function verifiedLocation(reuse=false){
+    const config=await loadScanConfig();
+    if(reuse&&Date.now()-state.verifiedLocationAt<LOCATION_CACHE_MS&&(!config.requireLocation||
+       (locationCache&&state.verifiedLocation===locationCache&&Date.now()-locationCacheAt<LOCATION_CACHE_MS)))return state.verifiedLocation;
+    const location=config.requireLocation?await currentLocation():null;
+    await NovaApi.call('checkLocation',{location});
+    state.verifiedLocation=location;state.verifiedLocationAt=Date.now();return location;
+  }
   function beep(){try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;const ctx=new Audio(),osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='sine';osc.frequency.value=880;gain.gain.setValueAtTime(0.08,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.15);osc.connect(gain).connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+0.15);osc.onended=()=>ctx.close();}catch{}}
   function say(text){try{const synth=window.speechSynthesis,Utterance=window.SpeechSynthesisUtterance;if(!synth||!Utterance)return false;const speech=new Utterance(text);speech.lang='th-TH';speech.pitch=0.85;speech.rate=0.88;speech.volume=1;const voices=synth.getVoices(),thai=voices.filter(v=>v.lang?.toLowerCase().startsWith('th'));speech.voice=thai.find(v=>/(^|[^a-z])male([^a-z]|$)|ชาย|ผู้ชาย/i.test(v.name)&&!/female|หญิง/i.test(v.name))||thai[0]||null;synth.cancel();synth.resume();synth.speak(speech);return true;}catch{return false;}}
   function sayScanResult(result){const nickname=String(result.nickname||'').match(/[ก-๙]+(?:\s+[ก-๙]+)*/),fullName=String(result.name||'').match(/[ก-๙]+(?:\s+[ก-๙]+)*/),name=nickname?.[0]||fullName?.[0]||'',prefix=name?`คุณ${name} `:'',message=result.action==='clockOut'?`${prefix}ออกงาน บ๊ายบาย`:(result.reentry||result.time<'09:00')?`${prefix}ยินดีต้อนรับ`:`${prefix}เข้างานสายนะครับ`;return say(message);}
@@ -162,7 +178,7 @@ const NovaApp=(()=>{
   }
   async function refresh(){
     const data=await NovaApi.call('bootstrap');
-    if(lang&&data.release!==NOVA_PACKAGE_VERSION)throw new Error('กรุณาอัปเดต Apps Script เป็นรุ่น 5.4.2.7');
+    if(lang&&![NOVA_PACKAGE_VERSION,'5.4.2.7'].includes(data.release))throw new Error('กรุณาอัปเดต Apps Script เป็นรุ่น 5.4.2.7');
     state.data=data;state.expiresAt=data.expiresAt||state.expiresAt;
     state.branding=data.branding||state.branding;updateTitle();
     state.user={...state.user,...data.user};
@@ -795,7 +811,7 @@ const NovaApp=(()=>{
     const panel=root.querySelector('.continuous-panel');
     if(panel){const holder=document.createElement('div');holder.innerHTML=continuousPanel();panel.replaceWith(holder.firstElementChild);}
   });
-  async function init(){if(lang)lang.set(lang.get());void NovaContinuous.drain();initTheme();state.developerMode=window.location?.hash==='#developer';restoreOutbox();render();NovaFace.preload().catch(()=>{});NovaApi.call('branding').then(branding=>{state.branding=branding;updateTitle();if(!state.kioskScanning&&!state.scanning&&!state.enrolling)render();}).catch(()=>{});if(!state.developerMode&&NovaApi.token()){
+  async function init(){if(lang)lang.set(lang.get());void NovaContinuous.drain();initTheme();state.developerMode=window.location?.hash==='#developer';restoreOutbox();render();NovaFace.preload().catch(()=>{});if(!state.developerMode)loadScanConfig().catch(()=>{});NovaApi.call('branding').then(branding=>{state.branding=branding;updateTitle();if(!state.kioskScanning&&!state.scanning&&!state.enrolling)render();}).catch(()=>{});if(!state.developerMode&&NovaApi.token()){
     try{await refresh();return;}catch{NovaApi.clearToken();}
   }
   setTimeout(()=>startKiosk(),100);}
